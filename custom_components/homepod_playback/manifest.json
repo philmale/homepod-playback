@@ -1,0 +1,13 @@
+{
+  "domain": "homepod_playback",
+  "name": "HomePod Playback",
+  "codeowners": ["@philmale"],
+  "config_flow": true,
+  "dependencies": ["zeroconf"],
+  "documentation": "https://github.com/philmale/homepod-playback",
+  "integration_type": "device",
+  "iot_class": "local_push",
+  "issue_tracker": "https://github.com/philmale/homepod-playback/issues",
+  "requirements": [],
+  "version": "0.1.0"
+}
