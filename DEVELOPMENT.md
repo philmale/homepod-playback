@@ -1,4 +1,20 @@
-# Validation and release
+# Development and validation
+
+## Local development
+
+Use Python 3.14.2 or later and uv:
+
+```sh
+uv sync --group dev
+uv run python -m pytest
+uv run ruff check .
+uv run ruff format --check .
+```
+
+The pinned harness supplies HA 2026.10.4; a passing suite does not establish
+compatibility with later HA versions. Committed fixtures are synthetic.
+
+## Playback observation
 
 The integration reads AirPlay TXT records directly from HA's shared Zeroconf
 cache. Address and SRV records are unnecessary. A record listener includes
@@ -35,9 +51,10 @@ Metadata was not captured at every acceptance step.
 These observations do not establish compatibility across HomePod generations or
 firmware. In the later observation, flags changed from `0xb8c04` / `0x29a404`
 (stopped) to `0x1b8c04` / `0x39a404` (playing), exactly the `0x100000` bit
-on each member. The beta diagnostics passed both synthetic HTTP-download tests and a live
-download check on HA 2026.11.3. HA's standard setup metadata may include its
-opaque config-entry ID; the integration payload omits speaker names and IDs. No hardware fixtures, names or identifiers are stored in this repository.
+on each member. The beta diagnostics passed both synthetic HTTP-download tests
+and a live download check on HA 2026.11.3. HA's standard setup metadata may include its
+opaque config-entry ID; the integration payload omits speaker names and IDs.
+No hardware fixtures, names or identifiers are stored in this repository.
 
 | Source or scenario | Initial result | Remaining check |
 | --- | --- | --- |
@@ -61,16 +78,19 @@ not from the moment a user reports disconnecting power. Partial pair recovery
 may pass through unknown before both clear reports are available. No source-to-
 sensor latency claim is made without matched action timestamps.
 
-## Release checks
+## Protocol and references
 
-Before a stable release, broaden the matrix to other models/firmware and longer
-everyday use. Alarms, temporary multi-room groups and identity persistence across
-factory reset or firmware update remain untested. Results for speech and timer
-audio apply to the specific tests, not every non-music source.
+The browser watches `_airplay._tcp.local.`. Parsing accepts HomePods by the
+`AudioAccessory` model prefix and matches their `deviceid`. Exactly two devices
+sharing a valid `tsid` are offered as a stereo pair; `gpn` supplies its label.
+A shared session `gid` alone does not establish a pair. The playing bit is
+`flags & 0x100000`, inferred from observations rather than an Apple-published
+contract. The observer does not classify paused versus idle or open a playback-
+control connection. Runtime uses HA's shared Zeroconf instance and stops only
+its own browser, subscriptions, queries, timers and callbacks on unload.
 
-Before publication, run tests, Ruff, hassfest and HACS validation, and obtain
-independent review. Publish a repository with issues, description, topics and
-a versioned GitHub prerelease. Test custom-repository install, update and uninstall
-against that release; the local installer does not validate HACS distribution.
-Default catalog inclusion is a separate submission; no acceptance is implied by
-the package layout.
+- [HA shared network discovery](https://contributors.home-assistant.io/core/integrations/network-discovery/#zeroconf)
+- [python-zeroconf](https://github.com/python-zeroconf/python-zeroconf)
+- [AirPlay field descriptions (unofficial)](https://github.com/lmcgartland/airplay2-rs/blob/master/AIRPLAY_2_SPEC.md)
+- [Music Assistant's stereo-pair parsing](https://github.com/music-assistant/server/blob/dev/music_assistant/providers/airplay/helpers.py)
+- [Native HomePod stereo-pair power-state bug](https://github.com/postlund/pyatv/issues/2916)
