@@ -101,7 +101,16 @@ class HomePodDiscovery(RecordUpdateListener):
             return
         # TXT type=16, Internet class=1. Neither SRV nor address records are
         # needed. The original reception timestamp anchors freshness.
-        record = self._zc.cache.get_by_details(name, 16, 1)
+        now = current_time_millis()
+        # Cache-flush leaves the previous TXT briefly present. An earlier
+        # value can also be refreshed in place, so neither insertion order
+        # nor creation time identifies the current record. The flushed
+        # record has <=1s remaining; choose the longest-lived candidate.
+        record = max(
+            self._zc.cache.async_all_by_details(name, 16, 1),
+            key=lambda candidate: candidate.get_remaining_ttl(now),
+            default=None,
+        )
         if record is None:
             self._query({name})
             return
@@ -112,7 +121,6 @@ class HomePodDiscovery(RecordUpdateListener):
             self._forget(name)
             return
         self._known_services.add(name)
-        now = current_time_millis()
         remaining = min(
             record.get_remaining_ttl(now), (record.created - now) / 1000 + STALE_SECONDS
         )
@@ -140,8 +148,6 @@ class HomePodDiscovery(RecordUpdateListener):
     def _refresh(self) -> None:
         if self._stopped:
             return
-        if self._refresh_timer:
-            self._refresh_timer.cancel()
         self._query(self._known_services)
         self._refresh_timer = self.hass.loop.call_later(REFRESH_SECONDS, self._refresh)
 

@@ -4,7 +4,16 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from zeroconf import DNSCache, DNSText, ServiceInfo, ServiceStateChange, current_time_millis
+from zeroconf import (
+    DNSCache,
+    DNSIncoming,
+    DNSOutgoing,
+    DNSText,
+    ServiceInfo,
+    ServiceStateChange,
+    current_time_millis,
+)
+from zeroconf._handlers.record_manager import RecordManager
 
 from custom_components.homepod_playback.const import SERVICE_TYPE, STALE_SECONDS
 from custom_components.homepod_playback.discovery import HomePodDiscovery
@@ -55,6 +64,7 @@ async def test_cached_record_does_not_reset_freshness(observer):
     update(obs, zc, age=STALE_SECONDS + 1)
     assert obs.pods == {}
     assert NAME in obs._known_services
+    obs._refresh_timer.cancel()  # Simulate a fired scheduled callback.
     obs._refresh()
     assert zc.async_send.call_count == 2
     assert zc.async_send.call_args.args[0].questions[0].name == NAME
@@ -94,6 +104,7 @@ async def test_goodbye_removes_state_and_stops_queries_until_rediscovery(observe
     update(obs, zc)
     obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Removed)
     assert not obs.pods and not obs._known_services and not obs._timers
+    obs._refresh_timer.cancel()
     obs._refresh()
     zc.async_send.assert_not_called()
     obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Added)
@@ -142,3 +153,36 @@ async def test_non_homepod_and_invalid_flags(observer):
     assert obs.pods == {} and not obs._known_services
     update(obs, zc, properties={**PROPERTIES, "flags": "invalid"})
     assert obs.pods[DEVICE].playing is None
+
+
+@pytest.mark.parametrize(
+    "states", [(False, True, False), (True, False, True), (False, True, False, True)]
+)
+async def test_real_packet_flush_and_rapid_return_to_earlier_value(observer, states):
+    """Exercise the real packet manager, including refresh-in-place of old TXT."""
+    obs, zc, _ = observer
+    manager = RecordManager(zc)
+    manager.async_add_listener(obs, None)
+    now = current_time_millis() - 20_000
+    for index, playing in enumerate(states):
+        now += 2000 if index == 1 else 400
+        text = ServiceInfo(
+            SERVICE_TYPE,
+            NAME,
+            properties={**PROPERTIES, "flags": "0x100404" if playing else "0x404"},
+        ).text
+        outgoing = DNSOutgoing(0x8400)
+        outgoing.add_answer_at_time(DNSText(NAME, 16, 0x8001, 4500, text), 0)
+        incoming = DNSIncoming(outgoing.packets()[0], now=now)
+        with patch(
+            "custom_components.homepod_playback.discovery.current_time_millis", return_value=now
+        ):
+            manager.async_updates_from_response(incoming)
+        assert obs.pods[DEVICE].playing is playing
+    assert len(zc.cache.async_all_by_details(NAME, 16, 1)) == 2
+    with patch(
+        "custom_components.homepod_playback.discovery.current_time_millis",
+        return_value=now + 14_000,
+    ):
+        obs._read(NAME)
+    assert obs.pods[DEVICE].playing is states[-1]
