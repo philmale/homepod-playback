@@ -1,5 +1,6 @@
 """Real DNS-cache tests for freshness, TXT-only state, aliases and cleanup."""
 
+import json
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -16,6 +17,7 @@ from zeroconf import (
 from zeroconf._handlers.record_manager import RecordManager
 
 from custom_components.homepod_playback.const import SERVICE_TYPE, STALE_SECONDS
+from custom_components.homepod_playback.diagnostics import async_get_config_entry_diagnostics
 from custom_components.homepod_playback.discovery import HomePodDiscovery
 
 NAME = "Example._airplay._tcp.local."
@@ -273,3 +275,84 @@ async def test_real_packet_flush_and_rapid_return_to_earlier_value(observer, sta
     ):
         obs._read(NAME)
     assert obs.pods[DEVICE].playing is states[-1]
+
+
+async def test_diagnostics_exports_only_selected_technical_fields(observer):
+    obs, zc, _ = observer
+    properties = {
+        **PROPERTIES,
+        "osvers": "18.2",
+        "tsid": "11111111-2222-3333-4444-555555555555",
+        "gpn": "Private pair name",
+        "serialNumber": "private-serial",
+    }
+    now = current_time_millis()
+    with (
+        patch("custom_components.homepod_playback.discovery.current_time_millis", return_value=now),
+        patch(__name__ + ".current_time_millis", return_value=now),
+    ):
+        update(obs, zc, age=17, ttl=300, properties=properties)
+        update(
+            obs,
+            zc,
+            name="Unselected._airplay._tcp.local.",
+            properties={**PROPERTIES, "deviceid": "02:00:00:00:00:03"},
+        )
+        entry = SimpleNamespace(
+            title="Private entry",
+            unique_id="private-entry-id",
+            data={"members": [DEVICE, "02:00:00:00:00:02"]},
+            runtime_data=obs,
+        )
+        before = zc.async_send.call_count
+        report = await async_get_config_entry_diagnostics(obs.hass, entry)
+    assert zc.async_send.call_count == before  # Diagnostics never refresh or query.
+    assert report["zeroconf_version"]
+    assert report["members"] == [
+        {
+            "present": True,
+            "playing": True,
+            "flags": "0x120404",
+            "model": "AudioAccessory1,1",
+            "software_version": "18.2",
+            "record_age_seconds": 17.0,
+            "dns_ttl_seconds": 300.0,
+            "has_tsid": True,
+            "has_gpn": True,
+        },
+        {"present": False},
+    ]
+    serialized = json.dumps(report)
+    for secret in [
+        DEVICE,
+        "02:00:00:00:00:02",
+        "02:00:00:00:00:03",
+        NAME,
+        "Private pair name",
+        "private-serial",
+        properties["tsid"],
+        "Private entry",
+        "private-entry-id",
+        "Unselected",
+    ]:
+        assert secret not in serialized
+
+
+async def test_diagnostics_does_not_echo_malformed_metadata_or_expired_members(observer):
+    obs, zc, _ = observer
+    update(
+        obs,
+        zc,
+        properties={
+            **PROPERTIES,
+            "model": "AudioAccessory private model",
+            "flags": "private flags",
+            "osvers": "private software",
+            "gpn": "private group",
+        },
+    )
+    report = obs.diagnostic_members((DEVICE,))
+    assert report[0]["model"] is report[0]["flags"] is report[0]["software_version"] is None
+    assert "private" not in json.dumps(report)
+    obs._forget(NAME)
+    assert obs.diagnostic_members((DEVICE,)) == [{"present": False}]

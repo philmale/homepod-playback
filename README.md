@@ -4,9 +4,10 @@ Home Assistant playback sensors for individual HomePods and stereo pairs,
 using their public AirPlay Bonjour advertisements. No pairing, Apple account,
 Music Assistant or playback-control connection is required.
 
-**Development preview:** the playback flag has been verified in one real stereo
-pair play/pause cycle. Other audio sources, Siri responses, timers, announcements,
-speaker restarts and long-running sessions still need hardware validation.
+**Beta candidate (0.2.0b1, not published yet):** initial field testing covers one
+stereo pair. Playback, removal/setup and power-loss recovery have been exercised;
+audio-source compatibility and sustained playback still need validation. See the
+[test matrix](DEVELOPMENT.md#test-matrix) for the limits of that evidence.
 
 ## Installation
 
@@ -96,6 +97,30 @@ Other integrations and HA's shared Zeroconf service remain running. Removing
 all entries stops all observers. Uninstall the files through HACS/Marketplace
 after removing the entries, then restart HA. No changes are made to HomePod
 pairing, playback, volume or Apple Home.
+
+## Troubleshooting
+
+- **Nothing discovered:** ensure HA can receive `_airplay._tcp.local.` Bonjour
+  advertisements. On separate VLANs, check mDNS forwarding in both directions.
+  Setup scans for about five seconds; cancel and retry after the network recovers.
+- **Unknown:** at least one selected member is present, but a complete stopped
+  state cannot be established. This is expected with one stopped pair member
+  offline. A positive playing report from either selected member still means on.
+- **Unavailable:** no selected members have fresh reports. Without a Bonjour
+  goodbye, the last report can persist for up to 200 seconds (or its TTL sooner).
+  Repeatedly reading cached data does not extend that deadline.
+- **Wrong or missing pair:** both members must advertise the same valid `tsid`.
+  A multi-room session alone is not a stereo pair. After splitting or rebuilding
+  a pair, use **Reconfigure** to explicitly select its current membership.
+- **Unexpected playing state:** the observed flag may cover audio beyond music.
+  Compare with Siri, timers or announcements before using it to control lighting.
+
+For an issue report, use the integration entry's **Download diagnostics** action
+when available. Its member data includes flags, model/software versions when
+advertised, record age/TTL and whether grouping fields are present. It omits
+speaker names, device IDs and pair IDs and does not query or control the speakers.
+HA adds its usual system and integration metadata; review the file before sharing.
+State the playback source and actions as well as the observed sensor states.
 
 ## Development
 

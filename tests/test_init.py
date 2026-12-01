@@ -121,3 +121,52 @@ async def test_platform_setup_failure_stops_observer(hass, entry):
         assert not await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
     observer.async_stop.assert_awaited_once()
+
+
+async def test_diagnostics_download_uses_real_platform_without_identifiers(
+    hass, hass_client, entry
+):
+    import json
+    from unittest.mock import MagicMock
+
+    from homeassistant.setup import async_setup_component
+    from zeroconf import DNSCache, DNSText, ServiceInfo
+
+    from custom_components.homepod_playback.const import SERVICE_TYPE
+    from custom_components.homepod_playback.discovery import HomePodDiscovery
+
+    observer = HomePodDiscovery(hass, (DEVICE,))
+    observer.async_start = AsyncMock()
+    observer._zc = MagicMock(cache=DNSCache())
+    name = "Private Speaker." + SERVICE_TYPE
+    text = ServiceInfo(
+        SERVICE_TYPE,
+        name,
+        properties={
+            "deviceid": DEVICE,
+            "model": "AudioAccessory1,1",
+            "flags": "0x100000",
+            "osvers": "18.2",
+            "gpn": "Private Group",
+        },
+    ).text
+    observer._zc.cache.async_add_records([DNSText(name, 16, 32769, 4500, text)])
+    observer._read(name)
+    with patch("custom_components.homepod_playback.HomePodDiscovery", return_value=observer):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    assert await async_setup_component(hass, "diagnostics", {})
+    await hass.async_block_till_done()
+    client = await hass_client()
+    response = await client.get(f"/api/diagnostics/config_entry/{entry.entry_id}")
+    assert response.status == 200
+    payload = await response.json()
+    assert payload["integration_manifest"]["version"] == "0.2.0b1"
+    assert payload["home_assistant"]["version"] == "2026.10.4"
+    assert payload["data"]["members"][0]["playing"] is True
+    assert payload["data"]["members"][0]["model"] == "AudioAccessory1,1"
+    serialized = json.dumps(payload)
+    for private in [DEVICE, name, "Private Group", entry.entry_id]:
+        assert private not in serialized
+    assert await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()

@@ -1,6 +1,7 @@
 """Observe public TXT records using Home Assistant's shared Bonjour service."""
 
 import asyncio
+import re
 from collections.abc import Callable
 
 from homeassistant.components import zeroconf
@@ -40,6 +41,52 @@ class HomePodDiscovery(RecordUpdateListener):
     def pods(self) -> dict[str, HomePod]:
         """Collapse rename aliases onto their stable device identities."""
         return {pod.device_id: pod for pod in self._records.values()}
+
+    @callback
+    def diagnostic_members(self, members: tuple[str, ...]) -> list[dict]:
+        """Whitelist technical fields; never export Bonjour names or identifiers."""
+        now = current_time_millis()
+        pods = self.pods
+        result = []
+        for member in members:
+            pod = pods.get(member)
+            if pod is None:
+                result.append({"present": False})
+                continue
+            name = next(n for n, p in reversed(self._records.items()) if p.device_id == member)
+            record = max(
+                self._zc.cache.async_all_by_details(name, 16, 1),
+                key=lambda candidate: candidate.get_remaining_ttl(now),
+                default=None,
+            )
+            properties = (
+                ServiceInfo(SERVICE_TYPE, name, properties=record.text).decoded_properties
+                if record
+                else {}
+            )
+            flags = properties.get("flags") or ""
+            model = properties.get("model") or ""
+            software = properties.get("osvers") or ""
+            result.append(
+                {
+                    "present": True,
+                    "playing": pod.playing,
+                    "flags": hex(int(flags, 16))
+                    if re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{1,16}", flags)
+                    else None,
+                    "model": model if re.fullmatch(r"AudioAccessory[0-9]+,[0-9]+", model) else None,
+                    "software_version": software
+                    if re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", software)
+                    else None,
+                    "record_age_seconds": round(max(0, (now - record.created) / 1000), 3)
+                    if record
+                    else None,
+                    "dns_ttl_seconds": record.ttl if record else None,
+                    "has_tsid": bool(properties.get("tsid")),
+                    "has_gpn": bool(properties.get("gpn")),
+                }
+            )
+        return result
 
     async def async_start(self) -> None:
         aiozc = await zeroconf.async_get_async_instance(self.hass)

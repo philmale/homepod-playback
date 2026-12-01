@@ -1,6 +1,6 @@
 [project]
 name = "homepod-playback"
-version = "0.1.0"
+version = "0.2.0b1"
 description = "Read-only HomePod and stereo-pair playback sensors for Home Assistant"
 requires-python = ">=3.14.2"
 license = "MIT"
