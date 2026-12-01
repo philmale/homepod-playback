@@ -187,6 +187,26 @@ async def test_lost_initial_txt_reply_is_retried_until_non_homepod_is_identified
     assert zc.async_send.call_count == 6
 
 
+@pytest.mark.parametrize("model", ["AudioAccessory1,1", "AppleTV14,1"])
+async def test_departed_txt_expiry_does_not_restart_queries(observer, model):
+    obs, zc, _ = observer
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Added)
+    record = update(obs, zc, ttl=10, properties={**PROPERTIES, "model": model})
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Removed)
+    zc.async_send.reset_mock()
+    # Zeroconf expires cached records before dispatching RecordUpdate(rec, rec).
+    now = record.created + 10_001
+    expired = zc.cache.async_expire(now)
+    assert expired == [record]
+    obs.async_update_records(zc, now, [SimpleNamespace(new=record, old=record)])
+    obs.async_update_records_complete()
+    for _ in range(5):
+        obs._refresh_timer.cancel()
+        obs._refresh()
+    assert obs.pods == {} and NAME not in obs._known_services
+    zc.async_send.assert_not_called()
+
+
 async def test_rename_alias_removal_keeps_same_device_available(observer):
     obs, zc, _ = observer
     update(obs, zc)

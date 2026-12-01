@@ -94,6 +94,7 @@ class HomePodDiscovery(RecordUpdateListener):
             self._known_services.discard(name)
             self._forget(name)
         else:
+            self._known_services.add(name)
             self._read(name)
 
     def _read(self, name: str) -> None:
@@ -112,8 +113,8 @@ class HomePodDiscovery(RecordUpdateListener):
             default=None,
         )
         if record is None:
-            self._known_services.add(name)
-            self._query({name})
+            if name in self._known_services:
+                self._query({name})
             return
         info = ServiceInfo(SERVICE_TYPE, name, properties=record.text)
         pod = parse_homepod(name, info.decoded_properties)
