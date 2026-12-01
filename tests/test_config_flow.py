@@ -101,6 +101,27 @@ async def test_reconfigure_preserves_entry_identity(hass, discovery):
     assert entry.data["members"] == list(TARGETS["pair:example"].members)
 
 
+@pytest.mark.parametrize("name_input", [{}, {"name": ""}, {"name": "  "}])
+async def test_reconfigure_without_name_uses_discovered_target_name(hass, discovery, name_input):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Old",
+        unique_id="device:02:00:00:00:00:01",
+        data={"members": ["02:00:00:00:00:01"]},
+    )
+    entry.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    with patch.object(hass.config_entries, "async_reload", new=AsyncMock(return_value=True)):
+        result = await hass.config_entries.flow.async_configure(
+            result["flow_id"], {"target": "pair:example", **name_input}
+        )
+        await hass.async_block_till_done()
+    assert result["reason"] == "reconfigure_successful"
+    assert entry.title == "Den"
+
+
 async def test_reconfigure_cannot_take_another_entries_target(hass, discovery):
     entry = MockConfigEntry(
         domain=DOMAIN,

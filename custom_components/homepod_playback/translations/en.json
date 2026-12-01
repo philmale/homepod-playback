@@ -14,7 +14,6 @@
       }
     },
     "error": {
-      "target_missing": "That HomePod is no longer in the discovery results. Restart setup to scan again.",
       "already_configured": "A playback sensor for this target is already configured."
     },
     "abort": {

@@ -172,6 +172,21 @@ async def test_missing_txt_is_queried_without_requiring_address(observer):
     assert obs.pods[DEVICE].playing is True
 
 
+async def test_lost_initial_txt_reply_is_retried_until_non_homepod_is_identified(observer):
+    obs, zc, _ = observer
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Added)
+    assert obs.pods == {}
+    for _ in range(5):
+        obs._refresh_timer.cancel()
+        obs._refresh()
+    assert zc.async_send.call_count == 6
+    update(obs, zc, properties={**PROPERTIES, "model": "AppleTV14,1"})
+    assert obs.pods == {} and NAME not in obs._known_services
+    obs._refresh_timer.cancel()
+    obs._refresh()
+    assert zc.async_send.call_count == 6
+
+
 async def test_rename_alias_removal_keeps_same_device_available(observer):
     obs, zc, _ = observer
     update(obs, zc)

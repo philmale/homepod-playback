@@ -44,10 +44,8 @@ class HomePodPlaybackConfigFlow(ConfigFlow, domain=DOMAIN):
         errors = {}
         entry = self._get_reconfigure_entry() if reconfigure else None
         if user_input is not None:
-            target = self._targets.get(user_input[CONF_TARGET])
-            if target is None:
-                errors[CONF_TARGET] = "target_missing"
-            elif entry and any(
+            target = self._targets[user_input[CONF_TARGET]]
+            if entry and any(
                 e.unique_id == target.key and e != entry for e in self._async_current_entries()
             ):
                 errors[CONF_TARGET] = "already_configured"
@@ -81,7 +79,7 @@ class HomePodPlaybackConfigFlow(ConfigFlow, domain=DOMAIN):
                         )
                     ),
                     vol.Optional(
-                        CONF_NAME, default=entry.title if entry else ""
+                        CONF_NAME, description={"suggested_value": entry.title} if entry else {}
                     ): selector.TextSelector(),
                 }
             ),

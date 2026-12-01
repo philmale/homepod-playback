@@ -112,6 +112,7 @@ class HomePodDiscovery(RecordUpdateListener):
             default=None,
         )
         if record is None:
+            self._known_services.add(name)
             self._query({name})
             return
         info = ServiceInfo(SERVICE_TYPE, name, properties=record.text)
