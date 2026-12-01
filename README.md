@@ -4,7 +4,7 @@ Home Assistant playback sensors for individual HomePods and stereo pairs,
 using their public AirPlay Bonjour advertisements. No pairing, Apple account,
 Music Assistant or playback-control connection is required.
 
-**Beta candidate (0.2.0b1, not published yet):** initial field testing covers one
+**Beta (0.2.0b1):** initial field testing covers one
 stereo pair. Playback, removal/setup and power-loss recovery have been exercised;
 audio-source compatibility and sustained playback still need validation. See the
 [test matrix](DEVELOPMENT.md#test-matrix) for the limits of that evidence.

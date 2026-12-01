@@ -129,13 +129,15 @@ async def test_diagnostics_download_uses_real_platform_without_identifiers(
     import json
     from unittest.mock import MagicMock
 
+    from homeassistant.const import __version__
+    from homeassistant.loader import async_get_integration
     from homeassistant.setup import async_setup_component
     from zeroconf import DNSCache, DNSText, ServiceInfo
 
     from custom_components.homepod_playback.const import SERVICE_TYPE
     from custom_components.homepod_playback.discovery import HomePodDiscovery
 
-    observer = HomePodDiscovery(hass, (DEVICE,))
+    observer = HomePodDiscovery(hass)
     observer.async_start = AsyncMock()
     observer._zc = MagicMock(cache=DNSCache())
     name = "Private Speaker." + SERVICE_TYPE
@@ -148,10 +150,25 @@ async def test_diagnostics_download_uses_real_platform_without_identifiers(
             "flags": "0x100000",
             "osvers": "18.2",
             "gpn": "Private Group",
+            "tsid": "11111111-2222-3333-4444-555555555555",
+            "serialNumber": "private-serial",
         },
     ).text
     observer._zc.cache.async_add_records([DNSText(name, 16, 32769, 4500, text)])
     observer._read(name)
+    other_name = "Unselected Speaker." + SERVICE_TYPE
+    other_id = "02:00:00:00:00:03"
+    other = ServiceInfo(
+        SERVICE_TYPE,
+        other_name,
+        properties={
+            "deviceid": other_id,
+            "model": "AudioAccessory1,1",
+            "flags": "0x0",
+        },
+    )
+    observer._zc.cache.async_add_records([DNSText(other_name, 16, 32769, 4500, other.text)])
+    observer._read(other_name)
     with patch("custom_components.homepod_playback.HomePodDiscovery", return_value=observer):
         assert await hass.config_entries.async_setup(entry.entry_id)
         await hass.async_block_till_done()
@@ -161,12 +178,23 @@ async def test_diagnostics_download_uses_real_platform_without_identifiers(
     response = await client.get(f"/api/diagnostics/config_entry/{entry.entry_id}")
     assert response.status == 200
     payload = await response.json()
-    assert payload["integration_manifest"]["version"] == "0.2.0b1"
-    assert payload["home_assistant"]["version"] == "2026.10.4"
+    integration = await async_get_integration(hass, DOMAIN)
+    assert payload["integration_manifest"]["version"] == integration.version
+    assert payload["home_assistant"]["version"] == __version__
     assert payload["data"]["members"][0]["playing"] is True
     assert payload["data"]["members"][0]["model"] == "AudioAccessory1,1"
     serialized = json.dumps(payload)
-    for private in [DEVICE, name, "Private Group", entry.entry_id]:
+    assert len(payload["data"]["members"]) == 1
+    for private in [
+        DEVICE,
+        name,
+        "Private Group",
+        entry.entry_id,
+        other_id,
+        other_name,
+        "11111111-2222-3333-4444-555555555555",
+        "private-serial",
+    ]:
         assert private not in serialized
     assert await hass.config_entries.async_remove(entry.entry_id)
     await hass.async_block_till_done()

@@ -1,7 +1,6 @@
 """Observe public TXT records using Home Assistant's shared Bonjour service."""
 
 import asyncio
-import re
 from collections.abc import Callable
 
 from homeassistant.components import zeroconf
@@ -44,44 +43,26 @@ class HomePodDiscovery(RecordUpdateListener):
 
     @callback
     def diagnostic_members(self, members: tuple[str, ...]) -> list[dict]:
-        """Whitelist technical fields; never export Bonjour names or identifiers."""
+        """Export technical fields only, never Bonjour names or identifiers."""
         now = current_time_millis()
+        names = {pod.device_id: name for name, pod in self._records.items()}
         pods = self.pods
         result = []
         for member in members:
-            pod = pods.get(member)
-            if pod is None:
+            record = self._txt_record(names[member], now) if member in names else None
+            if record is None:
                 result.append({"present": False})
                 continue
-            name = next(n for n, p in reversed(self._records.items()) if p.device_id == member)
-            record = max(
-                self._zc.cache.async_all_by_details(name, 16, 1),
-                key=lambda candidate: candidate.get_remaining_ttl(now),
-                default=None,
-            )
-            properties = (
-                ServiceInfo(SERVICE_TYPE, name, properties=record.text).decoded_properties
-                if record
-                else {}
-            )
-            flags = properties.get("flags") or ""
-            model = properties.get("model") or ""
-            software = properties.get("osvers") or ""
+            properties = ServiceInfo(
+                SERVICE_TYPE, names[member], properties=record.text
+            ).decoded_properties
             result.append(
                 {
                     "present": True,
-                    "playing": pod.playing,
-                    "flags": hex(int(flags, 16))
-                    if re.fullmatch(r"(?:0[xX])?[0-9a-fA-F]{1,16}", flags)
-                    else None,
-                    "model": model if re.fullmatch(r"AudioAccessory[0-9]+,[0-9]+", model) else None,
-                    "software_version": software
-                    if re.fullmatch(r"[0-9]+(?:\.[0-9]+){0,3}", software)
-                    else None,
-                    "record_age_seconds": round(max(0, (now - record.created) / 1000), 3)
-                    if record
-                    else None,
-                    "dns_ttl_seconds": record.ttl if record else None,
+                    **{key: properties.get(key) for key in ("flags", "model", "osvers")},
+                    "playing": pods[member].playing,
+                    "record_age_seconds": round(max(0, (now - record.created) / 1000), 3),
+                    "dns_ttl_seconds": record.ttl,
                     "has_tsid": bool(properties.get("tsid")),
                     "has_gpn": bool(properties.get("gpn")),
                 }
@@ -144,21 +125,24 @@ class HomePodDiscovery(RecordUpdateListener):
             self._known_services.add(name)
             self._read(name)
 
+    def _txt_record(self, name: str, now: float) -> DNSText | None:
+        # Cache-flush leaves the previous TXT briefly present. An earlier
+        # value can also be refreshed in place, so neither insertion order
+        # nor creation time identifies the current record. The flushed
+        # record has <=1s remaining; choose the longest-lived candidate.
+        return max(
+            self._zc.cache.async_all_by_details(name, 16, 1),
+            key=lambda candidate: candidate.get_remaining_ttl(now),
+            default=None,
+        )
+
     def _read(self, name: str) -> None:
         if self._stopped:
             return
         # TXT type=16, Internet class=1. Neither SRV nor address records are
         # needed. The original reception timestamp anchors freshness.
         now = current_time_millis()
-        # Cache-flush leaves the previous TXT briefly present. An earlier
-        # value can also be refreshed in place, so neither insertion order
-        # nor creation time identifies the current record. The flushed
-        # record has <=1s remaining; choose the longest-lived candidate.
-        record = max(
-            self._zc.cache.async_all_by_details(name, 16, 1),
-            key=lambda candidate: candidate.get_remaining_ttl(now),
-            default=None,
-        )
+        record = self._txt_record(name, now)
         if record is None:
             if name in self._known_services:
                 self._query({name})

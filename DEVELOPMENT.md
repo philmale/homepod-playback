@@ -29,10 +29,13 @@ Real names, addresses and IDs are kept outside this public repository.
 
 Automated tests use HA 2026.10.4, Zeroconf 0.151.5 and Python 3.14. Field
 observations used HA 2026.11.3 and Zeroconf 0.152.0 on one stereo pair running
-the earlier 0.1.0 trial code. The HomePod model identifiers and software versions
-were not recorded for those acceptance steps; record them in future reports.
+the earlier 0.1.0 trial code. Both speakers advertised model `AudioAccessory1,1`
+and `osvers` `27.2.1` in the initial capture and a later playing observation.
+Metadata was not captured at every acceptance step.
 These observations do not establish compatibility across HomePod generations or
-firmware. The new beta diagnostics have synthetic coverage, not a live download
+firmware. In the later observation, flags changed from `0xb8c04` / `0x29a404`
+(stopped) to `0x1b8c04` / `0x39a404` (playing), exactly the `0x100000` bit
+on each member. The new beta diagnostics have synthetic coverage, not a live download
 test yet. No hardware fixtures, names or identifiers are stored in this repository.
 
 | Source or scenario | Initial result | Remaining check |
@@ -66,5 +69,4 @@ independent review. Publish a repository with issues, description, topics and
 a versioned GitHub prerelease. Test custom-repository install, update and uninstall
 against that release; the local installer does not validate HACS distribution.
 Default catalog inclusion is a separate submission; no acceptance is implied by
-the package layout. Confirm the intended commit-author email before first push;
-changing metadata rewrites hashes and needs the author's decision.
+the package layout.
