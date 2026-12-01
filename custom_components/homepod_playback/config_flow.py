@@ -7,7 +7,7 @@ from homeassistant.config_entries import ConfigFlow, ConfigFlowResult
 from homeassistant.const import CONF_NAME
 from homeassistant.helpers import selector
 
-from .const import CONF_KIND, CONF_MEMBERS, CONF_TARGET, DISCOVERY_SECONDS, DOMAIN
+from .const import CONF_MEMBERS, CONF_TARGET, DISCOVERY_SECONDS, DOMAIN
 from .discovery import HomePodDiscovery
 from .model import Target, selectable_targets, target_labels
 
@@ -47,17 +47,13 @@ class HomePodPlaybackConfigFlow(ConfigFlow, domain=DOMAIN):
             target = self._targets.get(user_input[CONF_TARGET])
             if target is None:
                 errors[CONF_TARGET] = "target_missing"
-            elif any(
+            elif entry and any(
                 e.unique_id == target.key and e != entry for e in self._async_current_entries()
             ):
                 errors[CONF_TARGET] = "already_configured"
             else:
                 name = user_input.get(CONF_NAME, "").strip() or target.name
-                data = {
-                    CONF_TARGET: target.key,
-                    CONF_MEMBERS: list(target.members),
-                    CONF_KIND: target.kind,
-                }
+                data = {CONF_MEMBERS: list(target.members)}
                 if entry:
                     return self.async_update_reload_and_abort(
                         entry, unique_id=target.key, title=name, data=data
@@ -67,8 +63,8 @@ class HomePodPlaybackConfigFlow(ConfigFlow, domain=DOMAIN):
                 return self.async_create_entry(title=name, data=data)
         labels = target_labels(self._targets, "stereo pair")
         target_field = (
-            vol.Required(CONF_TARGET, default=entry.data[CONF_TARGET])
-            if entry and entry.data[CONF_TARGET] in labels
+            vol.Required(CONF_TARGET, default=entry.unique_id)
+            if entry and entry.unique_id in labels
             else vol.Required(CONF_TARGET)
         )
         return self.async_show_form(

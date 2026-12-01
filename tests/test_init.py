@@ -40,7 +40,7 @@ def entry(hass):
         domain=DOMAIN,
         title="Den",
         unique_id="device:" + DEVICE,
-        data={"target": "device:" + DEVICE, "members": [DEVICE], "kind": "individual"},
+        data={"members": [DEVICE]},
     )
     entry.add_to_hass(hass)
     return entry
@@ -80,6 +80,23 @@ async def test_repeated_setup_unload_and_remove_has_one_listener_per_entry(hass,
         await hass.async_block_till_done()
     assert not observers[1].listeners
     observers[1].async_stop.assert_awaited_once()
+
+
+async def test_partial_pair_is_unknown_until_both_are_clear_or_either_plays(hass, entry):
+    hass.config_entries.async_update_entry(entry, data={"members": [DEVICE, "02:00:00:00:00:02"]})
+    observer = ObserverStub()
+    with patch("custom_components.homepod_playback.HomePodDiscovery", return_value=observer):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    entity = er.async_entries_for_config_entry(er.async_get(hass), entry.entry_id)[0]
+    observer.update(False)
+    assert hass.states.get(entity.entity_id).state == "unknown"
+    observer.update(True)
+    assert hass.states.get(entity.entity_id).state == "on"
+    observer.update(None)
+    assert hass.states.get(entity.entity_id).state == "unavailable"
+    await hass.config_entries.async_remove(entry.entry_id)
+    await hass.async_block_till_done()
 
 
 async def test_setup_failure_stops_partially_started_observer(hass, entry):

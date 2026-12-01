@@ -40,7 +40,9 @@ The integration creates one **Playing** binary sensor. It is on when the
 selected individual advertises playback, or when either member of a selected
 stereo pair does. It is off only when every selected member has a fresh,
 valid advertisement with the playing bit clear. If no member is playing and
-one has missing/invalid data, the sensor is unavailable.
+one has missing/invalid data, its state is unknown. If none of the selected
+members has any current data, it is unavailable. Neither unknown nor unavailable
+is treated as a positive playing report.
 
 Use the integration entry's **Reconfigure** action to select another target or
 update saved pair membership. Home Assistant's normal entity rename is also
@@ -89,7 +91,7 @@ the last report until its expiry.
 
 Delete the entry under **Settings → Devices & services** to remove its sensor
 and stop its observer. Unloading cancels the browser, scheduled queries,
-expiry timers, record subscriptions, entity callbacks and pending resolutions.
+expiry timers, record subscriptions, and entity callbacks.
 Other integrations and HA's shared Zeroconf service remain running. Removing
 all entries stops all observers. Uninstall the files through HACS/Marketplace
 after removing the entries, then restart HA. No changes are made to HomePod

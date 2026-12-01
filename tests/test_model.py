@@ -65,7 +65,6 @@ def test_pair_discovery_ignores_leader_and_session_group():
     pair = targets["pair:020000000001-020000000002"]
     assert pair.name == "Den"
     assert pair.members == (LEFT, RIGHT)
-    assert pair.kind == "stereo_pair"
     labels = target_labels(targets, "stereo pair")
     assert labels[pair.key] == "Den (stereo pair)"
     assert LEFT not in labels[pair.key] and RIGHT not in labels[pair.key]

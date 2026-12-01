@@ -29,7 +29,6 @@ class Target:
     key: str
     name: str
     members: tuple[str, ...]
-    kind: str
 
 
 def parse_homepod(name: str, properties: dict[str, str | None]) -> HomePod | None:
@@ -62,10 +61,7 @@ def parse_homepod(name: str, properties: dict[str, str | None]) -> HomePod | Non
 def selectable_targets(pods: list[HomePod]) -> dict[str, Target]:
     """List individuals and pairs; never infer a pair from a session group ID."""
     by_id = {pod.device_id: pod for pod in pods}
-    targets = [
-        Target("device:" + p.device_id, p.name, (p.device_id,), "individual")
-        for p in by_id.values()
-    ]
+    targets = [Target("device:" + p.device_id, p.name, (p.device_id,)) for p in by_id.values()]
     pairs: dict[str, list[HomePod]] = defaultdict(list)
     for pod in by_id.values():
         if pod.pair_id:
@@ -81,7 +77,6 @@ def selectable_targets(pods: list[HomePod]) -> dict[str, Target]:
                     "pair:" + "-".join(sorted(p.device_id.replace(":", "") for p in members)),
                     name,
                     tuple(sorted(p.device_id for p in members)),
-                    "stereo_pair",
                 )
             )
     return {t.key: t for t in sorted(targets, key=lambda t: (t.name.casefold(), t.key))}
@@ -90,7 +85,7 @@ def selectable_targets(pods: list[HomePod]) -> dict[str, Target]:
 def target_labels(targets: dict[str, Target], pair_label: str) -> dict[str, str]:
     """Label only stereo pairs, with disambiguation for duplicate names."""
     labels = {
-        key: t.name + (f" ({pair_label})" if t.kind == "stereo_pair" else "")
+        key: t.name + (f" ({pair_label})" if len(t.members) == 2 else "")
         for key, t in targets.items()
     }
     duplicates = Counter(labels.values())

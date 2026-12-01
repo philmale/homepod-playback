@@ -6,7 +6,7 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from . import HomePodConfigEntry
-from .const import CONF_KIND, CONF_MEMBERS, DOMAIN
+from .const import CONF_MEMBERS, DOMAIN
 from .model import playback_state
 
 PARALLEL_UPDATES = 0
@@ -35,12 +35,12 @@ class HomePodPlaying(BinarySensorEntity):
             identifiers={(DOMAIN, entry.entry_id)},
             name=entry.title,
             manufacturer="Apple",
-            model="HomePod stereo pair" if entry.data[CONF_KIND] == "stereo_pair" else "HomePod",
+            model="HomePod stereo pair" if len(self._members) == 2 else "HomePod",
         )
 
     @property
     def available(self) -> bool:
-        return playback_state(self._members, self._observer.pods) is not None
+        return any(member in self._observer.pods for member in self._members)
 
     @property
     def is_on(self) -> bool | None:

@@ -1,14 +1,12 @@
-"""Test TTL, updates, rename races and cleanup without opening network sockets."""
+"""Real DNS-cache tests for freshness, TXT-only state, aliases and cleanup."""
 
-import asyncio
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-from zeroconf import DNSText, ServiceStateChange
-from zeroconf._utils.time import current_time_millis
+from zeroconf import DNSCache, DNSText, ServiceInfo, ServiceStateChange, current_time_millis
 
-from custom_components.homepod_playback.const import STALE_SECONDS
+from custom_components.homepod_playback.const import SERVICE_TYPE, STALE_SECONDS
 from custom_components.homepod_playback.discovery import HomePodDiscovery
 
 NAME = "Example._airplay._tcp.local."
@@ -19,7 +17,7 @@ PROPERTIES = {"deviceid": DEVICE, "model": "AudioAccessory1,1", "flags": "0x1204
 @pytest.fixture
 async def observer(hass):
     observer = HomePodDiscovery(hass)
-    zc = MagicMock()
+    zc = MagicMock(cache=DNSCache())
     browser = MagicMock(async_cancel=AsyncMock())
     with (
         patch(
@@ -35,136 +33,112 @@ async def observer(hass):
         await observer.async_stop()
 
 
-def info(properties=None):
-    return SimpleNamespace(
-        async_request=AsyncMock(return_value=True), decoded_properties=properties or PROPERTIES
-    )
+def update(obs, zc, age=0, ttl=4500, name=NAME, properties=None):
+    text = ServiceInfo(SERVICE_TYPE, name, properties=properties or PROPERTIES).text
+    record = DNSText(name, 16, 32769, ttl, text, created=current_time_millis() - age * 1000)
+    zc.cache.async_add_records([record])
+    obs.async_update_records(zc, current_time_millis(), [SimpleNamespace(new=record)])
+    obs.async_update_records_complete()
+    return record
 
 
-def record(age=0, ttl=4500):
-    return DNSText(NAME, 16, 32769, ttl, b"", created=current_time_millis() - age * 1000)
-
-
-async def resolve(observer, name=NAME, properties=None):
-    with patch(
-        "custom_components.homepod_playback.discovery.AsyncServiceInfo",
-        return_value=info(properties),
-    ):
-        observer._schedule(name)
-        await observer.hass.async_block_till_done()
+async def test_txt_alone_needs_no_srv_or_address_records(observer):
+    obs, zc, _ = observer
+    update(obs, zc)
+    assert zc.cache.get_by_details(NAME, 33, 1) is None
+    assert obs.pods[DEVICE].playing is True
+    zc.async_send.assert_not_called()
 
 
 async def test_cached_record_does_not_reset_freshness(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record(age=STALE_SECONDS + 1)
-    await resolve(obs)
+    update(obs, zc, age=STALE_SECONDS + 1)
     assert obs.pods == {}
     assert NAME in obs._known_services
     obs._refresh()
-    zc.async_send.assert_called_once()
+    assert zc.async_send.call_count == 2
     assert zc.async_send.call_args.args[0].questions[0].name == NAME
 
 
 async def test_unchanged_txt_reply_refreshes_bounded_liveness(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record(age=100)
-    await resolve(obs)
+    update(obs, zc, age=100)
     first_deadline = obs._timers[NAME].when()
-    refreshed = record()
-    zc.cache.get_by_details.return_value = refreshed
-    with patch(
-        "custom_components.homepod_playback.discovery.AsyncServiceInfo", return_value=info()
-    ):
-        obs.async_update_records(zc, current_time_millis(), [SimpleNamespace(new=refreshed)])
-        obs.async_update_records_complete()
-        await obs.hass.async_block_till_done()
+    update(obs, zc)
     assert obs.pods[DEVICE].playing is True
     assert obs._timers[NAME].when() > first_deadline + 90
 
 
 async def test_short_dns_ttl_wins_over_stale_limit(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record(ttl=10)
-    await resolve(obs)
+    update(obs, zc, ttl=10)
     assert obs._timers[NAME].when() - obs.hass.loop.time() <= 10
 
 
-async def test_expiry_marks_unavailable_but_keeps_queries_for_recovery(observer):
+async def test_expiry_and_cached_reads_do_not_fake_freshness_but_fresh_reply_recovers(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record()
     listener = MagicMock()
     obs.async_listen(listener)
-    await resolve(obs)
-    obs._timers[NAME]._run()
+    update(obs, zc)
+    update(obs, zc, age=STALE_SECONDS + 1)
+    assert obs.pods == {} and NAME in obs._known_services
+    obs._read(NAME)
     assert obs.pods == {}
-    assert NAME in obs._known_services
-    assert listener.call_count == 2
-    zc.cache.get_by_details.return_value = record()
-    await resolve(obs)
+    update(obs, zc)
+    assert obs.pods[DEVICE].playing is True
+    assert listener.call_count == 3
+
+
+async def test_goodbye_removes_state_and_stops_queries_until_rediscovery(observer):
+    obs, zc, _ = observer
+    update(obs, zc)
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Removed)
+    assert not obs.pods and not obs._known_services and not obs._timers
+    obs._refresh()
+    zc.async_send.assert_not_called()
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Added)
     assert obs.pods[DEVICE].playing is True
 
 
-async def test_removed_during_resolve_cannot_resurrect(observer):
+async def test_missing_txt_is_queried_without_requiring_address(observer):
     obs, zc, _ = observer
-    gate = asyncio.Event()
-
-    async def request(*args):
-        await gate.wait()
-        return True
-
-    service = info()
-    service.async_request = request
-    with patch(
-        "custom_components.homepod_playback.discovery.AsyncServiceInfo", return_value=service
-    ):
-        obs._schedule(NAME)
-        await asyncio.sleep(0)
-        obs._service_changed(zc, "", NAME, ServiceStateChange.Removed)
-        gate.set()
-        await obs.hass.async_block_till_done()
-    assert obs.pods == {} and obs._tasks == {}
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Added)
+    assert obs.pods == {}
+    assert zc.async_send.call_args.args[0].questions[0].type == 16
+    update(obs, zc)
+    assert obs.pods[DEVICE].playing is True
 
 
 async def test_rename_alias_removal_keeps_same_device_available(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record()
-    await resolve(obs)
-    await resolve(obs, name="Renamed._airplay._tcp.local.")
-    obs._service_changed(zc, "", NAME, ServiceStateChange.Removed)
+    update(obs, zc)
+    update(obs, zc, name="Renamed._airplay._tcp.local.")
+    obs._service_changed(zc, SERVICE_TYPE, NAME, ServiceStateChange.Removed)
     assert obs.pods[DEVICE].playing is True
 
 
-async def test_stop_removes_browser_record_listener_timers_tasks_and_callbacks(observer):
+async def test_stop_removes_browser_record_listener_timers_and_callbacks(observer):
     obs, zc, browser = observer
-    zc.cache.get_by_details.return_value = record()
-    await resolve(obs)
+    update(obs, zc)
     obs.async_listen(MagicMock())
-    expiry = obs._timers[NAME]
-    refresh = obs._refresh_timer
-    pending = asyncio.Event()
-    service = info()
-    service.async_request = lambda *args: pending.wait()
-    with patch(
-        "custom_components.homepod_playback.discovery.AsyncServiceInfo", return_value=service
-    ):
-        obs._schedule(NAME)
-        await asyncio.sleep(0)
-        task = obs._tasks[NAME]
-        await obs.async_stop()
-    assert task.cancelled()
+    expiry, refresh = obs._timers[NAME], obs._refresh_timer
+    await obs.async_stop()
     assert refresh.cancelled() and expiry.cancelled()
-    assert not obs._tasks and not obs._timers and not obs._listeners and not obs.pods
+    assert not obs._timers and not obs._listeners and not obs.pods
     browser.async_cancel.assert_awaited_once()
     zc.async_remove_listener.assert_called_once_with(obs)
     zc.close.assert_not_called()
-    await obs.async_stop()  # Idempotent unloading after HA shutdown.
+    update(obs, zc)
+    obs._refresh()
+    assert not obs.pods
+    zc.async_send.assert_not_called()
+    await obs.async_stop()
     browser.async_cancel.assert_awaited_once()
 
 
 async def test_non_homepod_and_invalid_flags(observer):
     obs, zc, _ = observer
-    zc.cache.get_by_details.return_value = record()
-    await resolve(obs, properties={**PROPERTIES, "model": "AppleTV14,1"})
+    update(obs, zc, properties={**PROPERTIES, "model": "AppleTV14,1"})
     assert obs.pods == {} and not obs._known_services
-    await resolve(obs, properties={**PROPERTIES, "flags": "invalid"})
+    update(obs, zc, properties={**PROPERTIES, "flags": "invalid"})
     assert obs.pods[DEVICE].playing is None

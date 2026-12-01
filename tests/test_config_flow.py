@@ -12,11 +12,9 @@ from custom_components.homepod_playback.model import Target
 
 TARGETS = {
     "device:02:00:00:00:00:01": Target(
-        "device:02:00:00:00:00:01", "Den Left", ("02:00:00:00:00:01",), "individual"
+        "device:02:00:00:00:00:01", "Den Left", ("02:00:00:00:00:01",)
     ),
-    "pair:example": Target(
-        "pair:example", "Den", ("02:00:00:00:00:01", "02:00:00:00:00:02"), "stereo_pair"
-    ),
+    "pair:example": Target("pair:example", "Den", ("02:00:00:00:00:01", "02:00:00:00:00:02")),
 }
 
 
@@ -37,7 +35,7 @@ async def test_user_lists_individual_and_pair_and_saves_stable_members(hass, dis
     assert result["type"] is FlowResultType.FORM
     options = next(iter(result["data_schema"].schema.values())).config["options"]
     assert options == [
-        {"value": key, "label": t.name + (" (stereo pair)" if t.kind == "stereo_pair" else "")}
+        {"value": key, "label": t.name + (" (stereo pair)" if len(t.members) == 2 else "")}
         for key, t in TARGETS.items()
     ]
     with patch("custom_components.homepod_playback.async_setup_entry", return_value=True):
@@ -48,9 +46,7 @@ async def test_user_lists_individual_and_pair_and_saves_stable_members(hass, dis
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["title"] == "Music"
     assert result["data"] == {
-        "target": "pair:example",
         "members": list(TARGETS["pair:example"].members),
-        "kind": "stereo_pair",
     }
     assert result["result"].unique_id == "pair:example"
 
@@ -62,7 +58,9 @@ async def test_duplicates_and_bad_selection_do_not_create_entry(hass, discovery)
     result = await hass.config_entries.flow.async_configure(
         result["flow_id"], {"target": "pair:example"}
     )
-    assert result["errors"] == {"target": "already_configured"}
+    assert result["type"] is FlowResultType.ABORT
+    assert result["reason"] == "already_configured"
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
     with pytest.raises(InvalidData):
         await hass.config_entries.flow.async_configure(result["flow_id"], {"target": "missing"})
 
@@ -85,9 +83,7 @@ async def test_reconfigure_preserves_entry_identity(hass, discovery):
         title="Den Left",
         unique_id="device:02:00:00:00:00:01",
         data={
-            "target": "device:02:00:00:00:00:01",
             "members": ["02:00:00:00:00:01"],
-            "kind": "individual",
         },
     )
     entry.add_to_hass(hass)
@@ -103,3 +99,45 @@ async def test_reconfigure_preserves_entry_identity(hass, discovery):
     assert result["reason"] == "reconfigure_successful"
     assert entry.unique_id == "pair:example"
     assert entry.data["members"] == list(TARGETS["pair:example"].members)
+
+
+async def test_reconfigure_cannot_take_another_entries_target(hass, discovery):
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        title="Den",
+        unique_id="pair:example",
+        data={"members": list(TARGETS["pair:example"].members)},
+    )
+    entry.add_to_hass(hass)
+    other = MockConfigEntry(
+        domain=DOMAIN, unique_id="device:02:00:00:00:00:01", data={"members": ["02:00:00:00:00:01"]}
+    )
+    other.add_to_hass(hass)
+    result = await hass.config_entries.flow.async_init(
+        DOMAIN, context={"source": config_entries.SOURCE_RECONFIGURE, "entry_id": entry.entry_id}
+    )
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {"target": other.unique_id}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"target": "already_configured"}
+    assert entry.unique_id == "pair:example"
+
+
+async def test_discovery_cancellation_always_stops_temporary_browser(hass):
+    import asyncio
+
+    from custom_components.homepod_playback.config_flow import HomePodPlaybackConfigFlow
+
+    observer = AsyncMock()
+    observer.async_start.side_effect = asyncio.CancelledError
+    flow = HomePodPlaybackConfigFlow()
+    flow.hass = hass
+    with (
+        patch(
+            "custom_components.homepod_playback.config_flow.HomePodDiscovery", return_value=observer
+        ),
+        pytest.raises(asyncio.CancelledError),
+    ):
+        await flow._discover()
+    observer.async_stop.assert_awaited_once()
