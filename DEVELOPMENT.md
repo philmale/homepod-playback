@@ -35,21 +35,25 @@ Metadata was not captured at every acceptance step.
 These observations do not establish compatibility across HomePod generations or
 firmware. In the later observation, flags changed from `0xb8c04` / `0x29a404`
 (stopped) to `0x1b8c04` / `0x39a404` (playing), exactly the `0x100000` bit
-on each member. The new beta diagnostics have synthetic coverage, not a live download
-test yet. No hardware fixtures, names or identifiers are stored in this repository.
+on each member. The beta diagnostics passed both synthetic HTTP-download tests and a live
+download check on HA 2026.11.3. HA's standard setup metadata may include its
+opaque config-entry ID; the integration payload omits speaker names and IDs. No hardware fixtures, names or identifiers are stored in this repository.
 
 | Source or scenario | Initial result | Remaining check |
 | --- | --- | --- |
 | Mac Music play, pause and disconnect | Reported working; state transitions observed | Repeat on other firmware/models; measure action latency |
-| Tap speaker to start native playback | Playing detected | Long-running uninterrupted playback |
-| One stopped pair member loses power | Unknown after its report expires | Power loss while playing |
-| Both stopped members lose power | Unavailable after reports expire | Power loss while playing |
+| Tap speaker to start native playback | On continuously for 86 minutes 27 seconds, then off after pause | Other models/firmware and longer everyday use |
+| One stopped pair member loses power | Unknown after its report expires | Other models/firmware |
+| Both stopped members lose power | Unavailable after reports expire | Other models/firmware |
+| Both members lose power during music | Last playing report expires to unavailable; playback works after recovery | Matched cut/reply timestamps for latency |
 | Both members return after power loss | Off recovers without HA restart or reconfigure; play/pause works again | Identity across factory reset or firmware update |
 | Remove and re-add configuration | Registries clear; fresh stereo-pair setup works | HACS package install/update/uninstall |
-| HA restart while already playing | Untested | Confirm automatic playing-state recovery |
-| Phone AirPlay | Untested | Play/pause/disconnect |
-| Siri music request and spoken response | Untested | Characterise music versus speech |
-| Alarm, timer and intercom | Untested | Characterise each audio source |
+| HA restart while already playing | Playing detected again automatically, without a new play command | Other models/firmware |
+| Phone AirPlay | Play/pause/disconnect checked; on then off | Other apps/firmware |
+| Siri music request | On while music plays; off after stop | Other music sources/firmware |
+| Siri spoken weather response | Stayed off | Other speech responses/firmware |
+| Timer ringing and Intercom | Stayed off in separate tests | Other models/firmware |
+| Alarm | Untested | Characterise alarm audio separately |
 | Temporary multi-room grouping | Untested | Pair selection and playback behaviour |
 
 The expected power-loss timeout is 200 seconds from the last fresh TXT reply,
@@ -59,10 +63,10 @@ sensor latency claim is made without matched action timestamps.
 
 ## Release checks
 
-Before a stable release, validate long-running unchanged playback, silent power
-loss while playing, HA restart during playback, identity persistence, Siri/timer/
-announcement audio, phone AirPlay and temporary multi-room groups. These checks
-establish the empirical flag's meaning for each source and firmware.
+Before a stable release, broaden the matrix to other models/firmware and longer
+everyday use. Alarms, temporary multi-room groups and identity persistence across
+factory reset or firmware update remain untested. Results for speech and timer
+audio apply to the specific tests, not every non-music source.
 
 Before publication, run tests, Ruff, hassfest and HACS validation, and obtain
 independent review. Publish a repository with issues, description, topics and
