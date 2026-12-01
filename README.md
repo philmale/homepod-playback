@@ -81,7 +81,7 @@ native Apple TV integration. HomePod Playback does not open that connection.
 Updates are event driven. To detect a device disappearing without a Bonjour
 goodbye, the integration also requests its selected HomePods' public TXT
 records every 60 seconds through HA's shared Zeroconf instance. A report expires
-after 180 seconds without a fresh TXT response, or its DNS TTL if sooner.
+after 200 seconds without a fresh TXT response, or its DNS TTL if sooner.
 Reading an old cached record does not renew its freshness. A responding
 speaker with unchanged flags remains available. This is a bounded liveness
 check, not an audible-output measurement; network loss can temporarily preserve

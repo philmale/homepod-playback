@@ -79,6 +79,58 @@ async def test_unchanged_txt_reply_refreshes_bounded_liveness(observer):
     assert obs._timers[NAME].when() > first_deadline + 90
 
 
+async def test_third_refresh_reply_after_two_losses_does_not_interrupt_state(observer):
+    """A reply just after query three must beat freshness expiry."""
+    obs, zc, _ = observer
+    obs._refresh_timer.cancel()
+    start = current_time_millis()
+    now = 0.0
+    pending = []
+
+    def schedule(delay, callback, *args):
+        handle = MagicMock()
+        handle.cancelled.return_value = False
+        handle.cancel.side_effect = lambda: setattr(handle.cancelled, "return_value", True)
+        pending.append((now + delay, handle, callback, args))
+        return handle
+
+    def advance(target):
+        nonlocal now
+        while pending:
+            deadline, handle, callback, args = min(pending, key=lambda item: item[0])
+            if deadline > target:
+                break
+            pending.remove((deadline, handle, callback, args))
+            now = deadline
+            if not handle.cancelled():
+                callback(*args)
+        now = target
+
+    obs.hass = SimpleNamespace(loop=SimpleNamespace(call_later=schedule))
+    listener = MagicMock()
+    obs.async_listen(listener)
+    with (
+        patch(
+            "custom_components.homepod_playback.discovery.current_time_millis",
+            side_effect=lambda: start + now * 1000,
+        ),
+        patch(__name__ + ".current_time_millis", side_effect=lambda: start + now * 1000),
+    ):
+        update(obs, zc)
+        obs._refresh()
+        zc.async_send.reset_mock()
+        # No responses to queries at 60 or 120 seconds.
+        advance(180.1)
+        assert zc.async_send.call_count == 3
+        assert DEVICE in obs.pods
+        update(obs, zc)
+        assert obs.pods[DEVICE].playing is True
+        assert listener.call_count == 1
+        # A real reply renews freshness beyond the original expiry.
+        advance(STALE_SECONDS + 0.1)
+        assert DEVICE in obs.pods
+
+
 async def test_short_dns_ttl_wins_over_stale_limit(observer):
     obs, zc, _ = observer
     update(obs, zc, ttl=10)

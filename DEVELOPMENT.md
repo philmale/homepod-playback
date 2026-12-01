@@ -2,10 +2,12 @@
 
 The integration reads AirPlay TXT records directly from HA's shared Zeroconf
 cache. Address and SRV records are unnecessary. A record listener includes
-unchanged replies; a 60-second TXT query and 180-second freshness bound detect
+unchanged replies; a 60-second TXT query and 200-second freshness bound detect
 silent devices. Cache reads never renew the original reception timestamp.
-Three lost refresh replies can make a healthy speaker lose availability; this
-is an explicit trade-off for bounding stale positive reports.
+The freshness bound allows two missed refresh replies plus 20 seconds for the
+third query to return, avoiding expiry at the query boundary. Three lost replies
+can still make a healthy speaker lose availability; this is an explicit trade-off
+for bounding stale positive reports.
 
 Config entries store only member device IDs. Pair discovery uses matching
 `tsid` values, but saved membership and pair unique IDs do not depend on the
