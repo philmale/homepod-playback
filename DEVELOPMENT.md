@@ -64,7 +64,8 @@ No hardware fixtures, names or identifiers are stored in this repository.
 | Both stopped members lose power | Unavailable after reports expire | Other models/firmware |
 | Both members lose power during music | Last playing report expires to unavailable; playback works after recovery | Matched cut/reply timestamps for latency |
 | Both members return after power loss | Off recovers without HA restart or reconfigure; play/pause works again | Identity across factory reset or firmware update |
-| Remove and re-add configuration | Registries clear; fresh stereo-pair setup works | HACS package install/update/uninstall |
+| Remove and re-add configuration | Registries clear; fresh stereo-pair setup works | Other HA versions |
+| Marketplace package lifecycle | Fresh preview install, upgrade to 0.2.0b1 preserving configuration, uninstall with clean restart, and beta reinstall passed | Legacy HACS runtime testing |
 | HA restart while already playing | Playing detected again automatically, without a new play command | Other models/firmware |
 | Phone AirPlay | Play/pause/disconnect checked; on then off | Other apps/firmware |
 | Siri music request | On while music plays; off after stop | Other music sources/firmware |
@@ -72,6 +73,9 @@ No hardware fixtures, names or identifiers are stored in this repository.
 | Timer ringing and Intercom | Stayed off in separate tests | Other models/firmware |
 | Alarm | Untested | Characterise alarm audio separately |
 | Temporary multi-room grouping | Untested | Pair selection and playback behaviour |
+
+Marketplace package tests used HA 2026.11.3 with prereleases enabled. The
+standalone HACS installer and stable-only version selection were not exercised.
 
 The expected power-loss timeout is 200 seconds from the last fresh TXT reply,
 not from the moment a user reports disconnecting power. Partial pair recovery
